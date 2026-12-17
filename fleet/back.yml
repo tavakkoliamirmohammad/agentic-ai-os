@@ -1,0 +1,8 @@
+# Puts the previous desktop back on every Spark:  ansible-playbook -K back.yml
+- name: Go back to the previous desktop
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Switch back, from the next login on
+      ansible.builtin.command: bash /opt/agentic-ai-os/setup.sh --back

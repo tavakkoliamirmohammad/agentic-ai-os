@@ -1,0 +1,19 @@
+# Runs setup.sh. Code 3 means: the system was updated and needs a restart before it can go on.
+- name: Set up this Spark (the log is /var/log/spark-sandbox-setup.log on the Spark)
+  ansible.builtin.command: bash /opt/agentic-ai-os/setup.sh {{ options | default('') }} {{ from | default('') }}
+  register: setup
+  async: 14400
+  poll: 15
+  failed_when: setup.rc | default(1) not in [0, 3]
+- name: Restart it, if the update needs that and you allowed it
+  ansible.builtin.reboot: {reboot_timeout: 2400}
+  when: setup.rc == 3 and restart | default(false) | bool
+- name: Continue after the restart
+  ansible.builtin.command: bash /opt/agentic-ai-os/setup.sh {{ options | default('') }} {{ from | default('') }}
+  register: again
+  async: 14400
+  poll: 15
+  when: setup.rc == 3 and restart | default(false) | bool
+- name: Stop here if it still needs a restart
+  ansible.builtin.fail: {msg: "Not finished: this Spark needs a restart first. Run the update again with -e restart=yes, when nobody is using it."}
+  when: setup.rc == 3 and not restart | default(false) | bool

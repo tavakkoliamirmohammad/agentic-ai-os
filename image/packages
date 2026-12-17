@@ -1,0 +1,9 @@
+# Programs from Ubuntu itself. To add one, add its name here.
+# The desktop
+xfce4 xfce4-terminal xfce4-whiskermenu-plugin xfce4-genmon-plugin xfce4-screenshooter nautilus gvfs eog picom
+dbus-daemon dbus-x11 x11-xserver-utils mesa-utils libgl1 libegl1 libepoxy0 libxcb-util1 libglib2.0-bin
+desktop-file-utils shared-mime-info tzdata python3-gi gir1.2-gtk-4.0 gir1.2-adw-1
+orchis-gtk-theme papirus-icon-theme adwaita-icon-theme bibata-cursor-theme librsvg2-common
+fonts-inter fonts-jetbrains-mono fonts-dejavu fonts-noto-core
+# Everyday tools
+ca-certificates curl sudo git nano vim less unzip zstd procps jq ripgrep tmux btop fzf build-essential cmake

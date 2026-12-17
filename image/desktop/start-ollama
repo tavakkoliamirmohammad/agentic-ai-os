@@ -1,0 +1,4 @@
+mkdir -p ~/.ollama/models
+cp -rL /ollama/manifests ~/.ollama/models/ 2>/dev/null   # tiny; Ollama refuses links here
+cp -rs /ollama/blobs ~/.ollama/models/ 2>/dev/null
+ollama serve > /tmp/ollama.log 2>&1 &

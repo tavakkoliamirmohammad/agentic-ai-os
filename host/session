@@ -1,0 +1,33 @@
+#!/bin/bash
+# Show a fresh container on the monitor. Logging out deletes it.
+. /etc/default/keyboard
+. /usr/local/etc/spark-sandbox.conf     # KEEP, MODELS_DIR and OLLAMA_DIR, written by setup.sh
+reset_screen() {  # the last person may have changed the screen or the keyboard
+  xhost +local:
+  xset s off -dpms m default r on
+  setxkbmap -model "$XKBMODEL" -layout "$XKBLAYOUT" -variant "$XKBVARIANT" -option "" -option "$XKBOPTIONS"
+  # 4K if the monitor offers it, or else the size it likes best.
+  xrandr | awk '/ connected/ {o = $1; print o, "--preferred"} $1 == "3840x2160" {print o, "--mode 3840x2160 --rate 60"}' | while read -r out mode; do
+    xrandr --output "$out" $mode
+    xrandr --output "$out" --rotate normal --reflect normal --scale 1x1
+  done
+}
+until docker info >/dev/null 2>&1 && systemctl is-active --quiet spark-sandbox-firewall; do sleep 1; done
+mem=$(awk '/MemTotal/{printf "%dg", $2/1048576*0.9}' /proc/meminfo)
+args=()
+for gid in $(stat -c %g /dev/dri/* | sort -u); do args+=(--group-add "$gid"); done
+[ "$KEEP" != yes ] || args+=(-v spark-keep:/home/guest/keep)
+[ -z "$OLLAMA_DIR" ] || args+=(-v "$OLLAMA_DIR:/ollama:ro")
+while true; do
+  docker rm -fv spark-session >/dev/null 2>&1
+  reset_screen >/dev/null 2>&1
+  # What the programs print is thrown away. Otherwise it stays in this machine's log after the wipe.
+  docker run --rm --init --name spark-session --hostname spark \
+    --network sandbox --dns 1.1.1.1 \
+    --gpus all -e NVIDIA_DRIVER_CAPABILITIES=all --device /dev/dri \
+    -e DISPLAY="$DISPLAY" -e QT_X11_NO_MITSHM=1 -e TZ="$(timedatectl show -p Timezone --value)" -v /tmp/.X11-unix:/tmp/.X11-unix:ro \
+    --memory "$mem" --memory-swap "$mem" --shm-size 16g --pids-limit 16384 \
+    --ulimit memlock=-1 --ulimit stack=67108864 -v "$MODELS_DIR:/models:ro" \
+    --log-driver none "${args[@]}" spark-sandbox >/dev/null 2>&1
+  sleep 2
+done

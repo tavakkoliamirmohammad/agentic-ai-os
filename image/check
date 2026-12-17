@@ -1,0 +1,25 @@
+#!/bin/bash
+# Runs in the finished desktop, as a user. For each app: are the Ubuntu packages it needs there, does it share
+# files with another app, and does it start? Prints the names of the apps that fail, and says why in the log.
+export LC_ALL=C
+NOTES=/usr/local/share/spark/apps
+apt-get check -o Debug::NoLocking=1 > /tmp/apt.log 2>&1
+fail() { echo "$1"; echo "---- $1: $2" >&2; failed=yes; }
+failed=""; earlier=""
+for app in "$@"; do
+  for p in "$NOTES/$app"/packages/*; do
+    if [ -f "$p" ] && grep -q "^ ${p##*/} : " /tmp/apt.log; then
+      fail "$app" "an Ubuntu package it needs is missing: $(grep -A3 "^ ${p##*/} : " /tmp/apt.log | tr -s ' \n' ' ')"; continue 2
+    fi
+  done
+  for other in $earlier; do
+    case " $(cat "$NOTES/$app/needs" 2>/dev/null) " in *" $other "*) continue;; esac
+    same=$(comm -12 "$NOTES/$other/files" "$NOTES/$app/files" 2>/dev/null | grep -v /__pycache__/ | head -5 | tr '\n' ' ')
+    [ -z "$same" ] || { fail "$app" "it brings the same files as $other: $same. If it builds on $other, add $other to NEEDS in apps/$app.sh"; continue 2; }
+  done
+  earlier+=" $app"
+done
+[ -z "$failed" ] || exit 0     # an app that replaced files of another can make that one fail, so first without it
+for app in "$@"; do
+  timeout 90 bash -c '. /apps/lib.sh; . "/apps/$0.sh"; check' "$app" </dev/null > /tmp/check.log 2>&1 || fail "$app" "it does not start. $(tail -5 /tmp/check.log)"
+done

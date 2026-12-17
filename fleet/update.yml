@@ -1,0 +1,55 @@
+# Updates every Spark:  ansible-playbook -K update.yml
+# One Spark builds the desktop and tests it. Only if that works, all others copy it at the same time,
+# and each one tests it again before its sessions switch to it.
+- name: Build and test the desktop on one Spark
+  hosts: builder
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - ansible.builtin.import_tasks: copy.yml
+    - ansible.builtin.import_tasks: setup.yml
+    - name: Share the finished desktop
+      ansible.builtin.command: bash /opt/agentic-ai-os/host/registry start
+      register: shared
+      changed_when: false
+      when: groups['others'] | default([]) | length > 0
+    - name: Look up this Spark's address
+      ansible.builtin.shell: ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p'
+      register: address
+      changed_when: false
+    - name: Read the key for copying
+      ansible.builtin.slurp: {src: "/etc/docker/certs.d/spark-registry:5443/{{ item }}"}
+      loop: [ca.crt, client.cert, client.key]
+      register: keys
+      no_log: true
+      when: groups['others'] | default([]) | length > 0
+
+- name: Copy it to all others
+  hosts: others
+  become: true
+  gather_facts: false
+  vars:
+    boss: "{{ hostvars[groups['builder'][0]] }}"
+    from: "--from {{ boss.shared.stdout }}"
+  tasks:
+    - ansible.builtin.import_tasks: copy.yml
+    - name: Make a place for the key
+      ansible.builtin.file: {path: "/etc/docker/certs.d/spark-registry:5443", state: directory, mode: "0755"}
+    - name: Store the key
+      ansible.builtin.copy: {content: "{{ item.content | b64decode }}", dest: "/etc/docker/certs.d/spark-registry:5443/{{ item.item }}", mode: "0600"}
+      loop: "{{ boss['keys'].results }}"
+      no_log: true
+    - name: Tell it where the first Spark is
+      ansible.builtin.lineinfile: {path: /etc/hosts, regexp: ' spark-registry$', line: "{{ boss.address.stdout }} spark-registry"}
+    - ansible.builtin.import_tasks: setup.yml
+
+- name: Stop sharing
+  hosts: builder
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Stop sharing the desktop
+      ansible.builtin.command: bash /opt/agentic-ai-os/host/registry stop
+      changed_when: false
+      when: groups['others'] | default([]) | length > 0

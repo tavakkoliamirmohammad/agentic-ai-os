@@ -1,0 +1,13 @@
+#!/bin/bash
+set -e
+# The private ranges, plus whatever network this machine is on: that one can have
+# public addresses, for example at a university.
+for net in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 169.254.0.0/16 \
+    $(ip -4 route show scope link | awk '$1 ~ "/" {print $1}'); do
+  iptables -C DOCKER-USER -i sandbox0 -d "$net" -j DROP 2>/dev/null \
+    || iptables -I DOCKER-USER -i sandbox0 -d "$net" -j DROP
+done
+# Must end up first, so the session can still reach the key proxy.
+iptables -D DOCKER-USER -i sandbox0 -o sandbox0 -j RETURN 2>/dev/null || true
+iptables -I DOCKER-USER -i sandbox0 -o sandbox0 -j RETURN
+iptables -C INPUT -i sandbox0 -j DROP 2>/dev/null || iptables -I INPUT -i sandbox0 -j DROP

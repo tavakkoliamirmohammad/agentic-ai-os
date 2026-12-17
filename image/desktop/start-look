@@ -1,0 +1,18 @@
+# Runs at the start of each session: fits the desktop to the screen and sets the wallpaper.
+export ADW_DEBUG_COLOR_SCHEME=prefer-dark   # dark GNOME Files
+cd ~/.config/xfce4/xfconf/xfce-perchannel-xml
+read -r w h <<< "$(xrandr --current | awk '/\*/{split($1, a, "x"); print a[1], a[2]; exit}')"
+s=1
+if [ "${w:-0}" -ge 3000 ]; then
+  s=2
+  sed -i '/WindowScalingFactor/s/value="1"/value="2"/' xsettings.xml
+  sed -i -e 's/value="Spark"/value="Spark-2x"/' -e '/margin_bottom/s/84/168/' xfwm4.xml
+  sed -i -e 's/corner-radius = 14/corner-radius = 28/' -e 's/shadow-radius = 26/shadow-radius = 48/' -e 's/-x = -26/-x = -48/' -e 's/-y = -16/-y = -32/' ~/.config/picom.conf
+  export XCURSOR_SIZE=48
+fi
+[ -z "$h" ] || sed -i "s/x=960;y=1038/x=$((w / s / 2));y=$((h / s - 42))/" xfce4-panel.xml   # the dock floats
+monitors=$(for m in $(xrandr --current | awk '/ connected/{print $1}'); do
+  printf '%s' "<property name=\"monitor$m\" type=\"empty\"><property name=\"workspace0\" type=\"empty\"><property name=\"last-image\" type=\"string\" value=\"/usr/share/backgrounds/spark.jpg\"/><property name=\"image-style\" type=\"int\" value=\"5\"/></property></property>"
+done)
+sed -i "/<channel /a <property name=\"backdrop\" type=\"empty\"><property name=\"screen0\" type=\"empty\">$monitors</property></property>" xfce4-desktop.xml
+cd

@@ -1,0 +1,14 @@
+#!/bin/bash
+# Runs last, when all apps are in place: makes the shared lists again, then draws the desktop.
+set -e
+# Tell apt about the programs in the pieces, so it can check what they need and update or remove them.
+for p in /usr/local/share/spark/apps/*/packages/*; do [ ! -f "$p" ] || { cat "$p"; echo; } >> /var/lib/dpkg/status; done
+dpkg-query -W > /dev/null
+ldconfig
+update-mime-database /usr/share/mime 2>/dev/null
+update-desktop-database -q /usr/share/applications
+gtk-update-icon-cache -qf /usr/share/icons/hicolor
+"$(find /usr/lib -name gdk-pixbuf-query-loaders | head -1)" --update-cache
+python3 /usr/local/lib/make-look.py
+rm /usr/local/lib/make-look.py /usr/local/lib/finish
+chown -R guest:guest /home/guest/.config

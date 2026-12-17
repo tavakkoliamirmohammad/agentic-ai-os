@@ -1,0 +1,19 @@
+{
+	admin off
+	auto_https off
+}
+:8787 {
+	handle /v1/* {
+		rewrite * $OPENCODE_PATH{uri}
+		reverse_proxy https://opencode.ai {
+			header_up Host opencode.ai
+			header_up Authorization "Bearer {env.OPENCODE_KEY}"
+			header_up -X-Api-Key
+			header_up -X-Goog-Api-Key
+			flush_interval -1
+		}
+	}
+	handle {
+		respond 404
+	}
+}

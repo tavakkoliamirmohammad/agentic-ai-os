@@ -1,0 +1,72 @@
+#!/bin/bash
+# Installs one app the normal way, then copies the files it added to /out. That makes the app a separate
+# piece, which can be replaced without touching the others. The rules that keep the pieces apart:
+# - Ubuntu packages belong in the base. If the app brings one, this stops and build.sh adds it to the base.
+# - A piece only adds files. What the app changes in a file of the base is left out.
+set -eo pipefail
+export LC_ALL=C
+app=$1; needs=${*:2}
+. /build/lib.sh; . "/build/$app.sh"
+set -u
+NOTES=/usr/local/share/spark/apps      # what each app brought, for the next steps
+stop() { echo "STOP: $*"; exit 1; }    # trying again would not help
+
+# Left out: temporary files, and lists shared by all programs. Those are made again at the end (see finish).
+list() {
+  find / -xdev \( -path /proc -o -path /sys -o -path /dev -o -path /run -o -path /tmp -o -path /root -o -path /build -o -path /out -o -path /var/tmp \
+      -o -path /var/cache -o -path /var/log -o -path /var/lib/apt -o -path /var/lib/dpkg -o -path /var/lib/systemd -o -path /usr/share/mime/packages \
+      -o -path /home/guest/.cache -o -path /home/guest/.npm -o -name __pycache__ \) -prune -o ! -path / ! -path '/etc/ld.so.cache' ! -path '/etc/passwd*' \
+    ! -path '/etc/group*' ! -path '/etc/shadow*' ! -path '/etc/gshadow*' ! -path '/etc/sub[ug]id*' ! -path /etc/.pwd.lock ! -path /etc/resolv.conf \
+    ! -path /etc/hosts ! -path /etc/hostname ! -path /etc/mtab ! -name mimeinfo.cache ! -name icon-theme.cache ! -name gschemas.compiled \
+    ! -name loaders.cache ! -name immodules.cache ! -name giomodule.cache ! -path '/usr/share/mime/*' "$@" -print | sort
+  [ ! -d /usr/share/mime/packages ] || find /usr/share/mime/packages -type f "$@" -print | sort
+}
+packages() { dpkg-query -W -f '${db:Status-Abbrev} ${Package} ${Version}\n' | awk '$1 == "ii" {print $2, $3}' | sort; }
+
+# ---- before ------------------------------------------------------------------
+for p in "$NOTES"/*/packages/*; do [ ! -f "$p" ] || { cat "$p"; echo; } >> /var/lib/dpkg/status; done   # what the needed apps installed
+packages > /build/packages.old; cp -r /etc/apt /build/apt
+list ! -type d | sort > /build/files.old
+cat "$NOTES"/*/files 2>/dev/null | sort -u > /build/files.needs || true
+touch /build/start; sleep 0.1
+
+cd /root
+( set -e; add )
+cd /
+
+# ---- the packages --------------------------------------------------------------
+packages > /build/packages.new
+gone=$(comm -23 <(cut -d' ' -f1 /build/packages.old) <(cut -d' ' -f1 /build/packages.new) | tr '\n' ' ')
+[ -z "$gone" ] || stop "it removes Ubuntu packages that others need: $gone"
+comm -13 /build/packages.old /build/packages.new > /build/packages.added
+own=""
+if [ -s /build/packages.added ]; then
+  # Can the package sources of the base deliver it? Then it belongs in the base.
+  apt-cache -o Dir::Etc=/build/apt -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= madison $(cut -d' ' -f1 /build/packages.added) 2>/dev/null \
+    | awk -F'[|]' '{gsub(/ /, ""); print $1, $2}' | sort -u > /build/packages.base
+  base=$(comm -12 /build/packages.added /build/packages.base | cut -d' ' -f1 | tr '\n' ' ')
+  [ -z "$base" ] || { echo "NEEDS-UBUNTU: $base"; exit 1; }
+  own=$(cut -d' ' -f1 /build/packages.added)
+fi
+
+# ---- the files -----------------------------------------------------------------
+list ! -type d -cnewer /build/start | sort > /build/files.new
+comm -23 /build/files.old /build/files.needs | comm -12 - /build/files.new > /build/files.left
+if [ -s /build/files.left ]; then echo "left out its changes to $(wc -l < /build/files.left) files of the base: $(head -12 /build/files.left | tr '\n' ' ')"; fi
+comm -23 /build/files.new /build/files.left > /build/files
+[ -s /build/files ] || stop "it did not install any files"
+mkdir /out
+{ list -type d -cnewer /build/start; cat /build/files; } | tar -c --no-recursion --verbatim-files-from -T - | tar -x -C /out --same-owner
+mkdir -p "/out$NOTES/$app/packages" /out/var/lib/dpkg/info
+# Links that Ubuntu shares between programs, such as "the browser", may be there more than once.
+list -type l -cnewer /build/start \( -lname '/etc/alternatives/*' -o -path '/etc/alternatives/*' \) | sort | comm -23 /build/files - > "/out$NOTES/$app/files"
+echo "$needs" > "/out$NOTES/$app/needs"
+for p in $own; do   # so that apt knows these programs too, and can check what they need
+  dpkg-query -s "$p" > "/out$NOTES/$app/packages/$p"
+  find /var/lib/dpkg/info \( -name "$p.*" -o -name "$p:*" \) -exec cp -a -t /out/var/lib/dpkg/info {} +
+done
+# Folders that were already there keep their owner and permissions.
+find /out -mindepth 1 -type d -print0 | while IFS= read -r -d '' d; do
+  if [ -d "${d#/out}" ]; then chown --reference="${d#/out}" "$d"; chmod --reference="${d#/out}" "$d"; fi
+done
+echo "collected $(wc -l < /build/files) files, $(du -sh /out | cut -f1)${own:+, packages: $(echo $own)}"

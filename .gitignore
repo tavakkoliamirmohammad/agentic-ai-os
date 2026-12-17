@@ -1,0 +1,5 @@
+.work/
+fleet/hosts.ini
+*.key
+*.env
+.DS_Store

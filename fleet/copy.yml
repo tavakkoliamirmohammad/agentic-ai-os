@@ -1,0 +1,16 @@
+- name: Pack this folder
+  ansible.builtin.command: tar --no-xattrs --exclude .git --exclude .work --exclude hosts.ini -czf /tmp/agentic-ai-os.tgz -C {{ playbook_dir }}/.. .
+  environment: {COPYFILE_DISABLE: "1"}
+  delegate_to: localhost
+  become: false
+  run_once: true
+  changed_when: false
+- name: Remove the old copy
+  ansible.builtin.file: {path: /opt/agentic-ai-os, state: absent}
+  changed_when: false
+- name: Make the folder
+  ansible.builtin.file: {path: /opt/agentic-ai-os, state: directory, mode: "0755"}
+  changed_when: false
+- name: Copy it to the Spark
+  ansible.builtin.unarchive: {src: /tmp/agentic-ai-os.tgz, dest: /opt/agentic-ai-os, owner: root, group: root}
+  changed_when: false

@@ -1,0 +1,5 @@
+# Ollama models every Spark should have: name, size in GB. Only missing ones are downloaded.
+qwen3:8b                5
+qwen3:30b              19
+qwen4:35b-a3b-q4_K_M   37
+gpt-oss:120b           66
